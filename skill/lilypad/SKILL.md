@@ -93,7 +93,7 @@ Defaults: branch `main`, port `8080`, health `/` (must return 200-399 without lo
 - Only the creator may `setup` (existing). Creator or admin may `create`, `redeploy`, `status`, `logs`, `build-logs`, `metrics`, `shared`, `extend`, `destroy`; when an admin deploys someone else's demo, the creator gets a note. Max 5 active demos per person (25 for sales, 50 for elite and admins); `whoami` shows the role and cap.
 - Env vars via `--env-file` are visible to the platform operators: no real secrets. 
 - Platform adds no auth to demos. App's own job.
-- Email arrives once per create/redeploy outcome and a reminder 3 days before expiry.
+- Email arrives once per create/redeploy outcome, a reminder 3 days before expiry, and a notice when the demo expires.
 - On FAILED, run `status` and quote its `Last failure:` line to the user before suggesting fixes. `redeploy` is allowed from FAILED (it builds and creates again).
 - On errors, map via [references/troubleshooting.md](references/troubleshooting.md).
 
