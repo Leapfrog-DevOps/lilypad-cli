@@ -494,6 +494,14 @@ kbd { font-size: 12px; background: var(--surface); border: 1px solid var(--line-
 .kv dd { word-break: break-word; color: var(--ink); min-width: 0; }
 .kv dt:nth-last-child(2), .kv dd:last-child { border-bottom: 0; }
 .kv a { font-weight: 600; }
+.history { list-style: none; margin: 16px 0 0; padding: 0; border-left: 2px solid var(--line); }
+.history-item { position: relative; padding: 0 0 16px 18px; }
+.history-item::before { content: ""; position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-3); border: 2px solid var(--surface); }
+.history-item.live::before { background: var(--primary); }
+.history-item.fail::before { background: var(--danger); }
+.history-item.busy::before { background: var(--info); }
+.history-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 14px; }
+.history-detail { margin-top: 2px; font-size: 13px; color: var(--ink-2); word-break: break-word; }
 .sub-h { margin: 22px 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
 .notes-full { white-space: pre-wrap; word-break: break-word; color: var(--ink-2); font-size: 14px; line-height: 1.55; }
 div.notes-full { margin: 0; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }

@@ -6,7 +6,7 @@
   platform goes through textContent (never innerHTML). The platform URL and key are kept in
   localStorage; the GitHub access value (token, deploy key or "public") is sent once and never stored.
 
-  Views (hash routes): #/welcome (onboarding), #/demos, #/demo/<name>?tab=overview|shared|logs|build|metrics|settings
+  Views (hash routes): #/welcome (onboarding), #/demos, #/demo/<name>?tab=overview|shared|logs|build|metrics|history|settings
   (detail drawer over the dashboard), #/new, #/edit/<name>, #/help (also public, no key needed), #/settings.
 */
 "use strict";
@@ -23,7 +23,7 @@
   const BRANCH_RE = /^[A-Za-z0-9._/-]{1,100}$/;
   const ENV_KEY_RE = /^[A-Z_][A-Z0-9_]*$/;
   const RESERVED = new Set(["www", "api", "admin", "app", "mail", "status", "help", "test", "core", "dns"]);
-  const BUSY = new Set(["BUILDING", "DEPLOYING", "REDEPLOYING", "DESTROYING"]);
+  const BUSY = new Set(["BUILDING", "DEPLOYING", "REDEPLOYING", "UNDEPLOYING", "DESTROYING"]);
   const ACTIVE = new Set(["BUILDING", "DEPLOYING", "RUNNING", "REDEPLOYING"]);
   const DAY = 86400000;
   const TTL_DAYS = 30;
@@ -45,10 +45,15 @@
   const STATUS_LABEL = {
     RUNNING: "Live", BUILDING: "Building", DEPLOYING: "Deploying", REDEPLOYING: "Updating", DESTROYING: "Removing",
     CONFIGURED: "Ready to deploy", FAILED: "Failed", DESTROYED: "Destroyed", UNKNOWN: "Checking",
+    // The deployment is gone (expired, or Undeploy) and the project stays: Deploy again brings it back.
+    UNDEPLOYING: "Undeploying", UNDEPLOYED: "Undeployed",
   };
+  // States a deploy can start from, and what its button says.
+  const canStart = (s) => s === "CONFIGURED" || s === "FAILED" || s === "UNDEPLOYED";
+  const deployLabel = (s, short) => (s === "FAILED" ? (short ? "Retry" : "Retry deploy") : s === "UNDEPLOYED" ? "Deploy again" : "Deploy");
   const STAGE_DEFAULT = {
     BUILDING: "Building the image", DEPLOYING: "Creating the service", REDEPLOYING: "Building the new version",
-    DESTROYING: "Tearing everything down", RUNNING: "Starting containers and passing health checks",
+    DESTROYING: "Tearing everything down", UNDEPLOYING: "Taking it offline; the project stays", RUNNING: "Starting containers and passing health checks",
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -350,14 +355,14 @@
     return {
       name: d.name, client: d.client || "", status: d.status, owner: d.ownerEmail || "", url: d.url || "",
       expiresAt: d.expiresAt || "", permanent: !!d.permanent, settled: d.settled, stage: d.stage || "", full: d,
-      notes: notesPreview(d.notes), size: d.size || "", monthlyCost: monthlyOf(d.cost),
+      notes: notesPreview(d.notes), size: d.size || "", monthlyCost: monthlyOf(d.cost), keptUntil: d.keptUntil || "",
     };
   }
   function category(d) {
     if (d.status === "RUNNING") return d.settled === false ? "busy" : "live";
     if (BUSY.has(d.status)) return "busy";
     if (d.status === "FAILED") return "fail";
-    if (d.status === "CONFIGURED") return "idle";
+    if (d.status === "CONFIGURED" || d.status === "UNDEPLOYED") return "idle";
     return "unknown";
   }
   function statusLabel(d) {
@@ -379,6 +384,7 @@
         name: row.name, client: row.client || "", status: row.status, owner: row.owner || "", url: row.url || "", expiresAt: row.expiresAt || "",
         notes: typeof row.notes === "string" ? row.notes : "",
         size: row.size || "", monthlyCost: typeof row.monthlyCost === "number" ? row.monthlyCost : null,
+        keptUntil: typeof row.keptUntil === "string" ? row.keptUntil : "",
         permanent: !!row.permanent, settled: keep ? prev.settled : undefined, stage: keep ? prev.stage : "", full: keep ? prev.full : null,
       });
     }
@@ -458,6 +464,7 @@
   const ACTION_DONE = {
     create: (n) => "Deploying " + n + ". Usually 5–10 minutes; you'll get an email when it's live.",
     redeploy: (n) => "Redeploying " + n + " from the latest commit. The current version keeps serving until the new one is healthy.",
+    undeploy: (n) => "Undeploying " + n + ". It goes offline in a minute or two; the project and its settings stay.",
     destroy: (n) => "Removing " + n + ". It'll be gone in a minute or two.",
     pin: (n) => "Making " + n + " permanent. Its expiry goes away in a minute or so.",
     unpin: (n) => n + " is going back to a 30-day lifetime.",
@@ -465,8 +472,15 @@
   async function runAction(action, name, b) {
     if (action === "destroy") {
       const yes = await modal({
-        title: "Destroy " + name + "?", danger: true, confirm: "Destroy demo", requireText: name, icon: "i-trash",
-        body: "This deletes the demo, its service and its images. It cannot be undone, and the name becomes free for anyone.",
+        title: "Destroy " + name + "?", danger: true, confirm: "Destroy everything", requireText: name, icon: "i-trash",
+        body: "This deletes everything: the demo, its images, its settings, its GitHub access, its SHARED.md notes and its history. It cannot be undone, and the name becomes free for anyone. To take it offline and keep the project, use Undeploy instead.",
+      });
+      if (!yes) return null;
+    }
+    if (action === "undeploy") {
+      const yes = await modal({
+        title: "Undeploy " + name + "?", confirm: "Undeploy", icon: "i-layers",
+        body: "This takes the demo offline and deletes its service and images. The project, its settings and its address stay, and Deploy again brings it back from the latest commit.",
       });
       if (!yes) return null;
     }
@@ -981,6 +995,7 @@
   function stageText(d) {
     if (d.status === "FAILED") return buildFailed(d) ? "The build failed. Open it to see the build log." : "Something went wrong. Open it to see the logs.";
     if (d.status === "CONFIGURED") return "Settings saved. Deploy when you're ready.";
+    if (d.status === "UNDEPLOYED") return "Offline. Settings kept" + (d.keptUntil ? " until " + fmtDate(d.keptUntil) : "") + ". Deploy again when you need it.";
     if (category(d) !== "busy") return "";
     const s = d.stage || STAGE_DEFAULT[d.status] || "";
     return s ? s.charAt(0).toUpperCase() + s.slice(1) + "…" : "";
@@ -1008,8 +1023,8 @@
 
     let primary = null;
     if (d.status === "RUNNING" && url) primary = btn("Open", { cls: "btn-sm", icon: "i-external", href: url, external: true });
-    else if ((d.status === "CONFIGURED" || d.status === "FAILED") && canDeploy(d)) {
-      primary = btn(d.status === "FAILED" ? "Retry deploy" : "Deploy", { cls: "btn-sm btn-primary", icon: "i-rocket" });
+    else if (canStart(d.status) && canDeploy(d)) {
+      primary = btn(deployLabel(d.status), { cls: "btn-sm btn-primary", icon: "i-rocket" });
       primary.addEventListener("click", (e) => { e.stopPropagation(); runAction("create", d.name, primary); });
     }
     // A failed build never started the app, so its card links to the build log instead of the (empty) app logs.
@@ -1129,8 +1144,8 @@
     }
     // Expiring soon: extend right from the row, like the card's kebab menu does.
     let act = null;
-    if ((d.status === "CONFIGURED" || d.status === "FAILED") && canDeploy(d)) {
-      act = btn(d.status === "FAILED" ? "Retry" : "Deploy", { cls: "btn-sm btn-primary", icon: "i-rocket", title: d.status === "FAILED" ? "Retry deploy" : "Deploy", aria: (d.status === "FAILED" ? "Retry deploy " : "Deploy ") + d.name });
+    if (canStart(d.status) && canDeploy(d)) {
+      act = btn(deployLabel(d.status, true), { cls: "btn-sm btn-primary", icon: "i-rocket", title: deployLabel(d.status), aria: deployLabel(d.status) + " " + d.name });
       act.addEventListener("click", (e) => { e.stopPropagation(); runAction("create", d.name, act); });
     }
     if (!act && running && !d.permanent && n !== null && n <= 7) {
@@ -1163,12 +1178,14 @@
       { icon: "i-terminal", label: "Build log", run: () => go("demo/" + n + "?tab=build") },
       { icon: "i-chart", label: "Metrics", run: () => go("demo/" + n + "?tab=metrics") },
       d.hasShared ? { icon: "i-file", label: "Shared notes", run: () => go("demo/" + n + "?tab=shared") } : null,
-      (s === "CONFIGURED" || s === "FAILED") && canDeploy(d) ? { icon: "i-rocket", label: "Deploy", run: () => runAction("create", d.name) } : null,
+      { icon: "i-list", label: "History", run: () => go("demo/" + n + "?tab=history") },
+      canStart(s) && canDeploy(d) ? { icon: "i-rocket", label: deployLabel(s), run: () => runAction("create", d.name) } : null,
       s === "RUNNING" && canDeploy(d) ? { icon: "i-redo", label: "Redeploy latest commit", run: () => runAction("redeploy", d.name) } : null,
       s === "RUNNING" && !d.permanent ? { icon: "i-calendar", label: "Extend 30 days", run: () => runAction("extend", d.name) } : null,
-      s !== "DESTROYING" && isMine(d) ? { icon: "i-edit", label: "Edit settings", run: () => go("edit/" + n) } : null,
+      s !== "DESTROYING" && s !== "UNDEPLOYING" && isMine(d) ? { icon: "i-edit", label: "Edit settings", run: () => go("edit/" + n) } : null,
       s === "RUNNING" && isAdmin() ? { icon: "i-pin", label: d.permanent ? "Unpin (back to 30 days)" : "Make permanent", run: () => runAction(d.permanent ? "unpin" : "pin", d.name) } : null,
       d.permanent ? null : "-",
+      s === "RUNNING" && !d.permanent && canDeploy(d) ? { icon: "i-layers", label: "Undeploy (keep the project)", run: () => runAction("undeploy", d.name) } : null,
       d.permanent ? null : { icon: "i-trash", label: "Destroy", danger: true, run: () => runAction("destroy", d.name) },
     ];
   }
@@ -1261,12 +1278,13 @@
       const s = d.status;
       if (s === "RUNNING" && url) acts.append(btn("Open demo", { cls: "btn-primary", icon: "i-external", href: url, external: true }));
       const mine = isMine(d), deployer = canDeploy(d);
-      if ((s === "CONFIGURED" || s === "FAILED") && deployer) { const b = btn(s === "FAILED" ? "Retry deploy" : "Deploy", { cls: "btn-primary", icon: "i-rocket" }); b.addEventListener("click", () => runAction("create", D.name, b)); acts.append(b); }
+      if (canStart(s) && deployer) { const b = btn(deployLabel(s), { cls: "btn-primary", icon: "i-rocket" }); b.addEventListener("click", () => runAction("create", D.name, b)); acts.append(b); }
       const stuck = isStuck(Object.assign({}, D.r.data, { status: s }));
       if ((s === "RUNNING" || stuck) && deployer) { const b = btn("Redeploy", { icon: "i-redo" }); b.addEventListener("click", () => runAction("redeploy", D.name, b)); acts.append(b); }
       if (s === "RUNNING" && !d.permanent) { const b = btn("Extend 30 days", { icon: "i-calendar" }); b.addEventListener("click", () => runAction("extend", D.name, b)); acts.append(b); }
       if (s === "RUNNING" && isAdmin()) { const b = btn(d.permanent ? "Unpin" : "Make permanent", { icon: "i-pin" }); b.addEventListener("click", () => runAction(d.permanent ? "unpin" : "pin", D.name, b)); acts.append(b); }
-      if (s !== "DESTROYING" && mine) acts.append(btn("Edit settings", { icon: "i-edit", href: "#/edit/" + encodeURIComponent(D.name) }));
+      if (s === "RUNNING" && !d.permanent && deployer) { const b = btn("Undeploy", { icon: "i-layers", title: "Take it offline and keep the project" }); b.addEventListener("click", () => runAction("undeploy", D.name, b)); acts.append(b); }
+      if (s !== "DESTROYING" && s !== "UNDEPLOYING" && mine) acts.append(btn("Edit settings", { icon: "i-edit", href: "#/edit/" + encodeURIComponent(D.name) }));
       const rb = btn("", { cls: "btn-ghost btn-icon", icon: "i-refresh", aria: "Refresh", title: "Refresh" });
       rb.addEventListener("click", async () => {
         rb.querySelector("svg").classList.add("spin");
@@ -1274,12 +1292,13 @@
         if (S.drawer && isLogTab(S.drawer.tab)) loadLogs();
         if (S.drawer && S.drawer.tab === "metrics") loadMetrics();
         if (S.drawer && S.drawer.tab === "shared") loadShared();
+        if (S.drawer && S.drawer.tab === "history") loadHistory();
       });
       acts.append(rb);
     }
     head.append(acts);
     if (!missing) {
-      head.append(h("div", { class: "tabs", role: "tablist" }, [["overview", "Overview"], ["shared", "Shared"], ["logs", "App logs"], ["build", "Build log"], ["metrics", "Metrics"], ["settings", "Settings"]].map(([id, label]) =>
+      head.append(h("div", { class: "tabs", role: "tablist" }, [["overview", "Overview"], ["shared", "Shared"], ["logs", "App logs"], ["build", "Build log"], ["metrics", "Metrics"], ["history", "History"], ["settings", "Settings"]].map(([id, label]) =>
         h("button", { type: "button", role: "tab", "aria-selected": D.tab === id ? "true" : "false", text: label, onclick: () => setTab(id) }))));
     }
   }
@@ -1303,6 +1322,7 @@
     if (isLogTab(D.tab)) renderLogsTab(body);
     else if (D.tab === "metrics") renderMetricsTab(body);
     else if (D.tab === "shared") renderSharedTab(body);
+    else if (D.tab === "history") renderHistoryTab(body);
     else if (D.tab === "settings") renderSettingsTab(body);
     else renderOverviewTab(body);
   }
@@ -1333,6 +1353,11 @@
     } else if (cat === "busy") {
       body.append(h("div", { class: "alert alert-info" }, icon("i-refresh", "spin"), h("div", { class: "alert-body" },
         h("strong", { text: stageText(row) || "Working…" }), "This panel updates every 10 seconds. Builds usually take 5–10 minutes; you'll get an email when it's done.")));
+    } else if (d.status === "UNDEPLOYED") {
+      body.append(h("div", { class: "alert alert-info" }, icon("i-info"), h("div", { class: "alert-body" },
+        h("strong", { text: "Undeployed: offline, project kept" }),
+        "The demo's service and images are gone; its settings, GitHub access, address and history stay"
+          + (d.keptUntil ? " until " + fmtDate(d.keptUntil) + " if nobody uses it" : "") + ". Press Deploy again to build the latest commit and start a new 30-day lifetime.")));
     } else if (d.status === "CONFIGURED") {
       const verdict = typeof d.lastMessage === "string" && /^Setup saved for /.test(d.lastMessage) ? cleanVerdict(d.lastMessage) : "";
       body.append(h("div", { class: "alert alert-info" }, icon("i-info"), h("div", { class: "alert-body" },
@@ -1379,6 +1404,9 @@
     const env = Array.isArray(d.env) ? d.env : [];
     const destroy = btn("Destroy " + D.name, { cls: "btn-danger", icon: "i-trash" });
     destroy.addEventListener("click", () => runAction("destroy", D.name, destroy));
+    const undeploy = btn("Undeploy " + D.name, { icon: "i-layers" });
+    undeploy.addEventListener("click", () => runAction("undeploy", D.name, undeploy));
+    const live = d.status === "RUNNING" && canDeploy({ owner: d.ownerEmail });
     add(body, [
       kv([
         ["Repository", repo ? h("a", { href: repo, target: "_blank", rel: "noopener noreferrer", text: repo.replace(/^https:\/\/github\.com\//, "") }) : d.repoUrl],
@@ -1394,9 +1422,11 @@
           h("span", { class: "hint", text: "Saving replaces the whole config. Redeploy afterwards to apply it." }))
         : h("p", { class: "hint mt-16", text: "Only " + d.ownerEmail + (isAdmin() ? " can change these settings." : " can change these settings or redeploy.") }),
       d.permanent
-        ? h("p", { class: "hint mt-16", text: "This demo is permanent, so it can't be destroyed. An admin has to unpin it first." })
+        ? h("p", { class: "hint mt-16", text: "This demo is permanent, so it can't be undeployed or destroyed. An admin has to unpin it first." })
         : h("div", { class: "danger-zone" }, h("h3", { text: "Danger zone" }),
-          h("p", { text: "Destroying deletes the service and images for good. The name becomes free for anyone." }), destroy),
+          live ? h("p", { text: "Undeploying takes the demo offline and keeps the project: settings, GitHub access, address and history. Deploy again brings it back." }) : null,
+          live ? h("p", null, undeploy) : null,
+          h("p", { text: "Destroying deletes everything for good: the demo, its images, its settings, its notes and its history. The name becomes free for anyone." }), destroy),
     ]);
   }
 
@@ -1439,6 +1469,67 @@
       ["Last request", m.lastRequestAt ? fmtDateTime(m.lastRequestAt) + " (" + fmtRel(m.lastRequestAt) + ")" : "None yet"],
       ["As of", m.asOf ? fmtDateTime(m.asOf) : ""],
     ]), h("p", { class: "hint mt-16", text: "Counted by the load balancer, about 2 minutes behind. These are requests, not unique visitors. App 5xx are your app's own errors; the load balancer's 502/503/504 when no container answers are not included." }));
+  }
+
+  // The project's event log (platform ADR 031), newest first. Fetched when the tab first opens and on Refresh.
+  // Every value is text from the platform and is drawn with textContent.
+  const EVENT_LABEL = {
+    "setup": "Set up", "setup-updated": "Settings changed", "deploy-started": "Deploy started", "build-failed": "Build failed",
+    "live": "Went live", "deploy-failed": "Deploy failed", "redeploy-started": "Redeploy started", "redeployed": "Redeployed",
+    "redeploy-failed": "Redeploy failed", "extended": "Extended", "pinned": "Made permanent", "unpinned": "Unpinned",
+    "expiry-warned": "Expiry reminder sent", "undeploy-started": "Undeploy started", "undeployed": "Undeployed",
+    "expired": "Expired and undeployed", "destroy-started": "Destroy started", "destroyed": "Destroyed", "released": "Released",
+  };
+  const EVENT_CAT = {
+    "live": "live", "redeployed": "live", "build-failed": "fail", "deploy-failed": "fail", "redeploy-failed": "fail",
+    "deploy-started": "busy", "redeploy-started": "busy", "undeploy-started": "busy", "destroy-started": "busy",
+  };
+  async function loadHistory() {
+    const D = S.drawer;
+    if (!D || D.historyLoading) return;
+    D.historyLoading = true;
+    const r = await api({ action: "history", name: D.name, args: { lines: 100 } });
+    if (S.drawer !== D) return;
+    D.history = r;
+    D.historyLoading = false;
+    if (D.tab === "history") renderDrawerBody();
+  }
+
+  function renderHistoryTab(body) {
+    const D = S.drawer;
+    if (!D.history) {
+      loadHistory();
+      body.append(h("div", { class: "bone l3" }), h("div", { class: "bone l3" }), h("div", { class: "bone l3" }));
+      return;
+    }
+    const r = D.history, m = r.data || {};
+    if (!r.ok) {
+      // A platform older than the history command answers "unknown action".
+      const old = /unknown action/i.test(r.message || "");
+      body.append(h("div", { class: "alert " + (old ? "alert-info" : "alert-err") }, icon(old ? "i-info" : "i-alert"),
+        h("div", { class: "alert-body", text: old ? "This platform does not keep a history yet." : errText(r) })));
+      return;
+    }
+    const events = Array.isArray(m.events) ? m.events : [];
+    if (!events.length) {
+      body.append(h("div", { class: "empty" }, h("div", { class: "empty-art" }, logoMark()),
+        h("h2", { text: "No history yet" }),
+        h("p", { text: "Deploys, failures, extensions, expiry and undeploys show up here as they happen." })));
+      return;
+    }
+    const me = myEmail();
+    const list = h("ol", { class: "history" });
+    for (const e of events) {
+      const type = String(e.type || "");
+      const by = String(e.by || "");
+      const who = !by || by === "schedule" ? "Lilypad" : by.toLowerCase() === me ? "You" : by;
+      list.append(h("li", { class: "history-item " + (EVENT_CAT[type] || "idle") },
+        h("div", { class: "history-head" }, h("strong", { text: EVENT_LABEL[type] || type || "Event" }),
+          h("span", { class: "hint", title: String(e.at || ""), text: fmtDateTime(e.at) + " · " + who })),
+        e.detail ? h("div", { class: "history-detail", text: String(e.detail) }) : null));
+    }
+    const total = typeof m.total === "number" ? m.total : events.length;
+    body.append(h("p", { class: "hint", text: (total > events.length ? "Last " + events.length + " of " + total + " events" : total + (total === 1 ? " event" : " events")) + ", newest first. The log keeps the last 100." }), list);
   }
 
   // SHARED.md from the repo (ADR 029), as the last deploy captured it. Fetched when the tab first opens and on Refresh.
@@ -2205,7 +2296,7 @@
     ["Set up the demo", "New demo: pick a name, paste the repo and its GitHub access, choose port, health path and size."],
     ["Deploy", "Save & deploy. It takes 5–10 minutes. You get an email when it's live, or if it fails."],
     ["Share and iterate", "Send the link. Push new code, then Redeploy. Change settings with Edit settings, then Redeploy."],
-    ["Clean up", "Demos expire after 30 days, with a warning on day 27. Extend adds 30 days, up to 90 in total. Destroy when you're done."],
+    ["Clean up", "Demos expire after 30 days, with a warning on day 27. Extend adds 30 days, up to 90 per deployment. An expired demo is undeployed, not deleted: Deploy again brings it back. Undeploy takes one offline yourself; Destroy deletes it for good."],
   ];
   const FAQ = [
     ["What is SHARED.md and who sees it?", "An optional file named SHARED.md at the root of the repo, on the branch you deploy: logins, a walkthrough, known issues. Lilypad reads it on every successful deploy or redeploy (up to 32 KB) and shows it in the demo's Shared tab, with lilypad shared <name> in the CLI and /lilypad shared <name> in Slack. Only the demo's creator and Lilypad admins see it; people who open the demo's URL never do. Markdown works; HTML shows as plain text and images show as links. No file means no notes, never an error. Edits show after the next redeploy, and the notes are deleted when the demo is destroyed. Don't put anything in it you wouldn't post in a team Slack channel."],
@@ -2213,15 +2304,18 @@
     ["Can I use the same key on several machines?", "Yes. Asking for your key again (here, or lilypad auth in the CLI) emails the same key while it is valid, so every copy keeps working. Turn on \u201cSend a new key instead\u201d (lilypad auth --new) only if the key leaked or is about to expire: the old key then stops working everywhere."],
     ["Why isn't my demo on the dashboard?", "The dashboard lists your demos that aren't destroyed (admins see everyone's). If one is missing, refresh, or open it by name at the bottom of the Demos page."],
     ["The build failed. What now?", "Open the demo and check the Build log tab: it shows the clone and docker build output. If the build passed but the app never got healthy, check App logs and the status report. The usual suspects: no Dockerfile at the root, the wrong port, or a health path that needs a login. Logs are kept 7 days."],
-    ["How long does a demo live?", "30 days. You get a warning email on day 27. Extend moves the expiry to 30 days from now, up to 90 days in total."],
+    ["How long does a demo live?", "30 days. You get a warning email on day 27. Extend moves the expiry to 30 days from now, up to 90 days per deployment. When it expires the demo is undeployed: it goes offline, and the project stays with its settings, address and history."],
+    ["My demo expired. Is it gone?", "No. It shows as Undeployed. Press Deploy again (or run lilypad create <name>): Lilypad builds the latest commit and starts a new 30 days at the same address, with no setup needed. If the build fails on the clone, the stored GitHub access has expired: Edit settings, add a new one, then deploy. An undeployed project is kept 90 days after its last use, then released."],
+    ["What is the difference between Undeploy and Destroy?", "Undeploy takes the demo offline and keeps the project: settings, GitHub access, address, notes and history. It stops costing anything, does not count toward your limit, and Deploy again brings it back. Destroy deletes everything for good and frees the name for anyone."],
+    ["What happened to my demo?", "Open the demo's History tab (lilypad history <name> in the CLI): setup, deploys, failed builds, redeploys, extensions, the expiry reminder, expiry and undeploys, with the time and who did it."],
     ["Can I change settings after deploying?", "Yes: Edit settings, save, then Redeploy. The client part of the address is fixed after the first deploy; destroy and set up again to change it."],
     ["Can I put secrets in environment variables?", "No. Platform operators can read them. Use test credentials only."],
-    ["How many demos can I run?", "Five active demos per person (25 for sales, 50 for elite and admins); ask a Lilypad admin if you need the sales or elite role. Destroy one to free a slot. Demos an admin made permanent don't count."],
-    ["Who can open or manage my demo?", "Anyone with the link can open the app itself, so add your own login if it needs one. Only you and Lilypad admins can see its status, app logs and build log, deploy or redeploy it, extend it or destroy it. Only you can change its settings."],
+    ["How many demos can I run?", "Five active demos per person (25 for sales, 50 for elite and admins); ask a Lilypad admin if you need the sales or elite role. Undeploy or destroy one to free a slot. Undeployed projects and demos an admin made permanent don't count."],
+    ["Who can open or manage my demo?", "Anyone with the link can open the app itself, so add your own login if it needs one. Only you and Lilypad admins can see its status, app logs and build log, deploy or redeploy it, extend it, undeploy it or destroy it. Only you can change its settings."],
     ["Where is my key kept?", "In this browser's local storage. Sign out removes it. Requesting a new key replaces the old one everywhere."],
     ["How do I sort or group demos?", "Use the toolbar above the demos: Sort picks project name, client or status, Group by client splits them under each client (demos with no client come last), and the two buttons switch between cards and a compact list. Your choice is remembered in this browser."],
     ["Is anyone using my demo?", "Open the demo's Metrics tab: requests in the last hour, day, week and in total, how many succeeded (2xx), were client errors (4xx) or app errors (5xx), response time and the last request. The Overview shows the total. It's about 2 minutes behind and counts requests, not people: one visit loads many files."],
-    ["What does a demo cost?", "Status and the dashboard show an estimate from the demo's size at AWS list prices, running all day: tiny is about $14 a month, large about $77. It counts from when the demo first went live, at its current size, and leaves out the shared platform. Destroy demos you no longer need."],
+    ["What does a demo cost?", "Status and the dashboard show an estimate from the demo's size at AWS list prices, running all day: tiny is about $14 a month, large about $77. It counts from when the demo first went live, at its current size, and leaves out the shared platform. An undeployed project costs nothing; undeploy or destroy demos you no longer need."],
     ["Keyboard shortcuts?", "/ search · n new demo · r refresh · ? help · Esc closes panels and menus."],
   ];
   const helpGrid = (steps) => h("div", { class: "help-grid" }, steps.map((s, i) => h("div", { class: "card help-step" }, h("div", { class: "n", text: String(i + 1) }), h("h3", { text: s[0] }), h("p", { text: s[1] }))));

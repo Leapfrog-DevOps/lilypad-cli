@@ -58,7 +58,7 @@ export LILYPAD_URL="$url"
 [ "$(last | jq -r '.body.args // "none"')" = none ] || bad "list sent args without --client"
 "$cli" list --client acme >/dev/null; [ "$(last | jq -r .body.args.client)" = acme ] || bad list-client
 "$cli" list --bogus >/dev/null 2>&1 && bad "list accepted an unknown option" || true
-for c in create redeploy status metrics shared extend destroy; do
+for c in create redeploy status metrics shared extend undeploy destroy; do
   "$cli" "$c" demo1 >/dev/null
   [ "$(last | jq -r .body.action)/$(last | jq -r .body.name)" = "$c/demo1" ] || bad "$c"
 done
@@ -67,6 +67,18 @@ done
 "$cli" build-logs demo1 100 >/dev/null
 [ "$(last | jq -r .body.action)/$(last | jq -r .body.args.lines)" = build-logs/100 ] || bad build-logs
 "$cli" build-logs demo1 >/dev/null; [ "$(last | jq -r '.body.args // "none"')" = none ] || bad build-logs-default
+"$cli" history demo1 5 >/dev/null
+[ "$(last | jq -r .body.action)/$(last | jq -r .body.args.lines)" = history/5 ] || bad history
+"$cli" history demo1 >/dev/null; [ "$(last | jq -r '.body.args // "none"')" = none ] || bad history-default
+"$cli" history >/dev/null 2>&1 && bad "history accepted no name" || true
+out="$("$cli" history demo1)" || bad "history exited non-zero"
+[ "$(jq -r '.data.events[0].type' <<<"$out")/$(jq -r .data.total <<<"$out")" = expired/4 ] || bad "history data lost: $out"
+grep -q "newest first" <<<"$(jq -r .message <<<"$out")" || bad "history message lost: $out"
+"$cli" undeploy demo1 extra >/dev/null 2>&1 && bad "undeploy accepted two names" || true
+"$cli" help undeploy | grep -q "keep the project" || bad "help undeploy does not say the project is kept"
+"$cli" help destroy | grep -q "lilypad undeploy" || bad "help destroy does not point to undeploy"
+"$cli" help history | grep -q "newest first" || bad "help history missing"
+ok "undeploy and history are sent; history passes events through"
 "$cli" metrics >/dev/null 2>&1 && bad "metrics accepted no name" || true
 "$cli" metrics demo1 extra >/dev/null 2>&1 && bad "metrics accepted two names" || true
 ok "simple commands"
@@ -91,7 +103,7 @@ ok "status passes Last failure through (message and data.lastFailure)"
 out="$("$cli" redeploy faildemo)" || bad "redeploy on a FAILED demo exited non-zero"
 [ "$(last | jq -r .body.action)" = redeploy ] && [ "$(jq -r .ok <<<"$out")" = true ] || bad "redeploy on FAILED not accepted: $out"
 ok "redeploy on a FAILED demo is accepted"
-[ "$("$cli" --version)" = "lilypad 1.4.0" ] || bad version
+[ "$("$cli" --version)" = "lilypad 1.5.0" ] || bad version
 ok "--version"
 
 printf 'FOO=bar\n' >"$work/app.env"

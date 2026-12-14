@@ -8,7 +8,7 @@
 | `lilypad whoami` | Your email, key expiry, role (user, sales, elite, admin) and active-demo cap. | Any valid key |
 | `lilypad list [--client C]` | Demos not yet destroyed (set up, building, live, failed) with client, owner, status, expiry and estimated monthly cost (`data[].monthlyCost`) plus a total; optionally one client's. | Any valid key |
 | `lilypad setup [<name>] [--conf FILE] [--repo <url>] [opts]` | Saves demo config. No deploy. Rerun replaces whole config. | Anyone for new/destroyed name (fresh record, GitHub access required, creator too); creator after |
-| `lilypad create <name>` (alias `deploy`) | Builds repo, creates stack. Async. | Creator or admin |
+| `lilypad create <name>` (alias `deploy`) | Builds repo, creates stack. Also deploys an UNDEPLOYED (expired or undeployed) project again: no setup needed, latest commit, new 30-day lifetime. Async. | Creator or admin |
 | `lilypad setup --sample` | Prints a documented sample conf file (`> demoproject.conf`). Local only. | Local |
 | `lilypad redeploy <name>` | Rebuilds latest commit, rolls service, applies `setup` edits; also retries a FAILED demo (builds and creates it again). Async. | Creator or admin |
 | `lilypad status <name>` | State, URL, owner, commit, size, expiry, estimated cost (`data.cost`: monthly, daily, soFar), total requests (`data.requests`: total, since; null before deploy), task counts, settled flag; a failed demo adds a `Last failure:` line (`data.lastFailure`) with the cause. | Creator or admin |
@@ -16,8 +16,10 @@
 | `lilypad build-logs <name> [lines]` | The latest build's log (running, succeeded or failed) and its status. Default 50, max 500. | Creator or admin |
 | `lilypad metrics <name>` | Requests from the load balancer: `data.requests` (`1h`, `24h`, `7d`, `total`), `codes` (`2xx`, `4xx`, `5xx` app errors only), `latencyMs` (`p50`, `p95` over 24h, null with no traffic), `lastRequestAt` (null if none), `since`, `asOf`. No `requests` key before the demo is deployed. ~2 min lag; requests, not unique visitors. | Creator or admin |
 | `lilypad shared <name>` | The repo's `SHARED.md` as the last successful deploy captured it: `message` is the markdown itself, `data.markdown`, `sha`, `commit`, `capturedAt` (all "" when the repo has none; `message` then says where to add one). Read-only. `status` carries only `data.hasShared`. | Creator or admin |
-| `lilypad extend <name>` | Expiry = now + 30 days; 90-day lifetime cap. Async. | Creator or admin |
-| `lilypad destroy <name>` | Deletes stack and images. Irreversible. Async. Refused (409) for a pinned demo. | Creator or admin |
+| `lilypad history <name> [lines]` | The project's event log, newest first: `data.events[]` of `{at, type, by, detail}` (`by` is an email or `schedule`), `data.total`. Types: setup, setup-updated, deploy-started, build-failed, live, deploy-failed, redeploy-started, redeployed, redeploy-failed, extended, pinned, unpinned, expiry-warned, undeploy-started, undeployed, expired, destroy-started. Default 20, max 100 (the log keeps 100). Read-only. | Creator or admin |
+| `lilypad extend <name>` | Expiry = now + 30 days; 90-day cap per deployment. Async. | Creator or admin |
+| `lilypad undeploy <name>` | Takes a RUNNING demo offline: deletes stack and images, keeps the project (settings, GitHub access, address, SHARED.md notes, history). Status becomes UNDEPLOYED; `create` deploys it again. Kept 90 days after its last use, then released. Not counted toward the cap. Async. Refused (409) when not deployed or pinned. | Creator or admin |
+| `lilypad destroy <name>` | Deletes everything: stack, images and the project (settings, GitHub access, notes, history); frees the name. Irreversible. Async. Refused (409) for a pinned demo. Use `undeploy` to keep the project. | Creator or admin |
 | `lilypad pin <name>` / `lilypad unpin <name>` | Permanent: no expiry, not destroyable, not counted toward cap; redeploy keeps it. `unpin` = back to 30 days. RUNNING only. Async. | Admin |
 | `lilypad config url <URL>` | Saves the platform URL (https only). Local only. | Local |
 | `lilypad update` | Reinstalls the latest CLI; key and URL kept. | Local |
@@ -66,4 +68,4 @@ Setup `args` keys: `repoUrl`, `branch`, `port`, `healthPath`, `size`, `env` (fil
 
 ## Lifecycle
 
-setup, create, BUILDING (3-5 min), DEPLOYING (2-5 min), RUNNING, day 27 warning email, day 30 auto-destroy, DESTROYED. A destroyed name is free for anyone, the old creator included: `setup` replaces the old record and needs the PAT again, and `create` needs that new `setup` first. A name that never went live is released after 30 days without update.
+setup, create, BUILDING (3-5 min), DEPLOYING (2-5 min), RUNNING, day 27 warning email, day 30 expiry: UNDEPLOYING, then UNDEPLOYED (offline; the project, its settings and its name stay, and the creator gets an email). `undeploy` does the same on request. From UNDEPLOYED, `create` deploys it again with no new setup, `setup` edits it, `destroy` deletes it. An UNDEPLOYED project nobody uses for 90 days is released (DESTROYED). `destroy` goes DESTROYING, then DESTROYED. A destroyed name is free for anyone, the old creator included: `setup` replaces the old record and needs the PAT again, and `create` needs that new `setup` first. A name that never went live is released after 30 days without update.

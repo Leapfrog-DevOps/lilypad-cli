@@ -5,15 +5,16 @@
 #   lilypad setup [<name>] [--conf FILE] [--repo <url>] [--client C] [--branch B] [--port N] [--health /p] [--size S] [--env-file F] [--notes T]
 #     GitHub access from $env:GITHUB_AUTH or a hidden prompt: a PAT, a deploy key file path, or "public"
 #   lilypad setup --sample > demoproject.conf   (a documented sample conf file)
-#   lilypad create|redeploy|status|metrics|shared|extend|destroy|pin|unpin <name> | logs|build-logs <name> [lines]   (pin/unpin: admins; logs = app, build-logs = build; metrics = requests; shared = the repo's SHARED.md)
+#   lilypad create|redeploy|status|metrics|shared|extend|undeploy|destroy|pin|unpin <name> | logs|build-logs|history <name> [lines]   (pin/unpin: admins; logs = app, build-logs = build; metrics = requests; shared = the repo's SHARED.md)
+#     undeploy = take the demo offline, keep the project (create deploys it again); destroy = delete everything; history = the project's event log
 #   lilypad config url <URL> | update | '<json>' | - | --how-to
 # Key: $env:LILYPAD_KEY, else %APPDATA%\lilypad\key. URL: $env:LILYPAD_URL, else %APPDATA%\lilypad\url.
 $ErrorActionPreference = 'Stop'
-$Version = '1.4.0'
+$Version = '1.5.0'
 
 function Die([string]$msg) { [Console]::Error.WriteLine("lilypad: $msg"); exit 1 }
 function Usage {
-  Get-Content $PSCommandPath | Select-Object -Skip 1 -First 9 | ForEach-Object { [Console]::Error.WriteLine(($_ -replace '^# ?', '')) }
+  Get-Content $PSCommandPath | Select-Object -Skip 1 -First 10 | ForEach-Object { [Console]::Error.WriteLine(($_ -replace '^# ?', '')) }
   exit 2
 }
 
@@ -30,7 +31,8 @@ Lilypad: how to deploy a demo
 
 Lilypad builds a GitHub repo (it needs a Dockerfile) and serves it at https://<name>.<the platform's demo domain>,
 or https://<name>-<client>.<the platform's demo domain> when you give a client.
-Demos are deleted after 30 days.
+A demo expires after 30 days: it is undeployed (taken offline), not deleted. The project and its
+settings stay for 90 days, and `lilypad create <name>` deploys it again.
 
 1. One-time setup
   The installer saved the platform URL. Check or change it:
@@ -98,12 +100,17 @@ Demos are deleted after 30 days.
    lilypad redeploy acme-poc (it also retries a FAILED demo).
 
 9. Lifecycle
-      lilypad list                 # your demos, any status but destroyed
+      lilypad list                 # your projects, any status but destroyed
       lilypad metrics acme-poc     # is anyone using it? requests, errors, last visit
       lilypad shared acme-poc      # the repo's SHARED.md: logins, walkthrough, known issues
-      lilypad extend acme-poc      # expiry = now + 30 days (90 days total at most)
-      lilypad destroy acme-poc     # permanent; the name is free for anyone afterwards
-   A warning email arrives on day 27. At most 5 active demos per person (25 for sales, 50 for elite and admins).
+      lilypad history acme-poc     # what happened to it: deploys, failures, expiry
+      lilypad extend acme-poc      # expiry = now + 30 days (90 days per deployment at most)
+      lilypad undeploy acme-poc    # take it offline now; the project and its settings stay
+      lilypad create acme-poc      # deploy an undeployed or expired project again (latest commit)
+      lilypad destroy acme-poc     # permanent: deletes the demo, its settings and history; frees the name
+   A warning email arrives on day 27. On day 30 the demo is undeployed and you get an email; the
+   project is kept 90 days after its last use, then released. Undeployed projects do not count
+   toward your limit: at most 5 active demos per person (25 for sales, 50 for elite and admins).
 
 More: lilypad --help, lilypad <command> --help.
 '@ | Write-Output
@@ -264,11 +271,11 @@ switch -Regex ($action) {
     }
     $body = ToJson $o; break
   }
-  '^(create|redeploy|status|metrics|shared|extend|destroy|pin|unpin)$' {
+  '^(create|redeploy|status|metrics|shared|extend|undeploy|destroy|pin|unpin)$' {
     if ($rest.Count -ne 1) { Usage }
     $body = ToJson @{ action = $action; name = $rest[0] }; break
   }
-  '^(logs|build-logs)$' {
+  '^(logs|build-logs|history)$' {
     if ($rest.Count -lt 1 -or $rest.Count -gt 2) { Usage }
     $o = @{ action = $action; name = $rest[0] }
     if ($rest.Count -eq 2 -and $rest[1]) { $o.args = @{ lines = $rest[1] } }

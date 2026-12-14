@@ -5,7 +5,7 @@
 | `HTTP 401` | No key, wrong, replaced or expired. `lilypad auth <email>` (mails your current key, or a new one if it expired), then `lilypad login <key>`. |
 | `HTTP 400` + `errors` | Input rejected. `errors` names the field: bad email (exact `@lftechnology.com`, no `+`), bad demo name, missing GitHub access, passphrase-protected or `.pub` deploy key, bad size/port. |
 | `HTTP 403` | Name owned by someone else, or caller is not creator/admin, or `large` without admin. |
-| `HTTP 409` | Demo busy (building, deploying, destroying). Wait until `Settled: yes`, retry. A FAILED demo is not busy: `redeploy` (or `create`) retries it. |
+| `HTTP 409` | Demo busy (building, deploying, undeploying, destroying). Wait until `Settled: yes`, retry. "nothing to undeploy": it is not deployed (CONFIGURED, FAILED or already UNDEPLOYED). A FAILED demo is not busy: `redeploy` (or `create`) retries it. |
 | `HTTP 409` "is still being deployed" for over 30 min | Deploy looks stuck. `lilypad status <name>` frees it if its stack has already ended (it turns FAILED or RUNNING); after 30 minutes `redeploy` or `destroy` are allowed anyway. |
 | `HTTP 429` | Key mailed to that address under a minute ago. Wait, retry. |
 | `HTTP 502` on `auth` | The platform could not send the email. Previous key still works. Tell the Lilypad admins. |
@@ -29,6 +29,7 @@
 | metrics: 5xx is 0 but the demo returned 502/503 | Those come from the load balancer when no container answers, and are not counted per demo. Check `status` (task counts) and `lilypad logs <name> 200`. |
 | shared: "No SHARED.md" after adding one | It is read only by a successful build: `lilypad redeploy <name>`. Check it is named exactly `SHARED.md`, at the repo root, on the branch the demo deploys, and a regular file (a symlink is ignored). Over 32 KB is cut, with a note at the end. |
 | Env vars vanished after edit | `setup` replaces whole config; rerun with `--env-file` again. |
+| Demo expired / status UNDEPLOYED | Nothing is lost: `lilypad create <name>` deploys it again (latest commit, new 30 days). If the build fails on the clone, the stored GitHub access has expired: run `setup` with a new one, then `create`. `lilypad history <name>` shows what happened. |
 | 6th demo refused | Cap is 5 active demos per person (25 for sales, 50 for elite and admins). Destroy one, or ask a Lilypad admin about the sales or elite role. |
 
 Debug order for a failed deploy: `lilypad status <name> | jq -r .message` and read its `Last failure:` line first (also `jq -r .data.lastFailure`), then `jq .data`, then `lilypad build-logs <name> 200` if the build failed or `lilypad logs <name> 200` if the app did not come up, fix repo or config, `setup` (all options), `redeploy` (works from FAILED).

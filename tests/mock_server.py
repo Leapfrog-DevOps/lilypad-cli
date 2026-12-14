@@ -36,6 +36,16 @@ class H(BaseHTTPRequestHandler):
                                "requests": {"1h": 12, "24h": 340, "7d": 2104, "total": 5412},
                                "codes": {"2xx": 5180, "4xx": 201, "5xx": 31},
                                "latencyMs": {"p50": 42, "p95": 310}, "lastRequestAt": "2026-10-28T09:00:00Z"})
+        elif code == 200 and req.get("action") == "history":
+            events = [
+                {"at": "2026-10-31T09:19:41Z", "type": "expired", "by": "schedule", "detail": ""},
+                {"at": "2026-10-28T09:00:00Z", "type": "expiry-warned", "by": "schedule", "detail": "expires 2026-10-31T09:19:41Z"},
+                {"at": "2026-10-01T09:19:41Z", "type": "live", "by": "jane@example.com", "detail": "3f9c2ab"},
+                {"at": "2026-10-01T09:12:00Z", "type": "setup", "by": "jane@example.com", "detail": "org/repo @ main"},
+            ]
+            lines = ["%s  %s  by %s" % (e["at"], e["type"], e["by"]) for e in events]
+            reply.update(message="*%s*: history (newest first)\n%s" % (req.get("name"), "\n".join(lines)),
+                         data={"name": req.get("name"), "status": "UNDEPLOYED", "total": len(events), "events": events})
         elif code == 200 and req.get("action") == "shared":
             # busydemo has notes, with HTML and a javascript: link the web client must show as text; others have none.
             md = ("# Busy demo\n\nLogin: `demo` / `demo`\n\n- Step **one**\n  - Sub step\n- Step *two*\n\n1. First\n2. Second\n\n"
