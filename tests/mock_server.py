@@ -70,9 +70,8 @@ class H(BaseHTTPRequestHandler):
                                row("alpha", "acme", "BUILDING", 25), row("faildemo", "", "FAILED", 10),
                                row("zeta", "", "RUNNING", 28),
                                # Expired projects: offline, kept, with a Deploy again button.
-                               dict(row("early-projects-review", "altus", "UNDEPLOYED", 1), expiresAt="",
-                                    keptUntil="2027-03-14T00:00:00Z"),
-                               dict(row("oldshop", "", "UNDEPLOYED", 1), expiresAt="", keptUntil="2027-03-14T00:00:00Z"),
+                               dict(row("early-projects-review", "altus", "UNDEPLOYED", 1), expiresAt=""),
+                               dict(row("oldshop", "", "UNDEPLOYED", 1), expiresAt=""),
                                dict(row("draft", "globex", "CONFIGURED", 1), expiresAt="")])
         elif code == 200 and req.get("name") == "faildemo" and req.get("action") == "redeploy":
             reply.update(message="Redeploy started for faildemo (from FAILED: builds and creates it again).")

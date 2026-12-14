@@ -32,7 +32,7 @@ Lilypad: how to deploy a demo
 Lilypad builds a GitHub repo (it needs a Dockerfile) and serves it at https://<name>.<the platform's demo domain>,
 or https://<name>-<client>.<the platform's demo domain> when you give a client.
 A demo expires after 30 days: it is undeployed (taken offline), not deleted. The project and its
-settings stay for 90 days, and `lilypad create <name>` deploys it again.
+settings stay until you destroy it, and `lilypad create <name>` deploys it again.
 
 1. One-time setup
   The installer saved the platform URL. Check or change it:
@@ -109,8 +109,8 @@ settings stay for 90 days, and `lilypad create <name>` deploys it again.
       lilypad create acme-poc      # deploy an undeployed or expired project again (latest commit)
       lilypad destroy acme-poc     # permanent: deletes the demo, its settings and history; frees the name
    A warning email arrives on day 27. On day 30 the demo is undeployed and you get an email; the
-   project is kept 90 days after its last use, then released. Undeployed projects do not count
-   toward your limit: at most 5 active demos per person (25 for sales, 50 for elite and admins).
+   project is kept until you destroy it (nothing is deleted automatically). Undeployed projects do
+   not count toward your limit: at most 5 active demos per person (25 for sales, 50 for elite and admins).
 
 More: lilypad --help, lilypad <command> --help.
 '@ | Write-Output

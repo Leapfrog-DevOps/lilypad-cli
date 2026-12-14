@@ -356,7 +356,7 @@
     return {
       name: d.name, client: d.client || "", status: d.status, owner: d.ownerEmail || "", url: d.url || "",
       expiresAt: d.expiresAt || "", permanent: !!d.permanent, settled: d.settled, stage: d.stage || "", full: d,
-      notes: notesPreview(d.notes), size: d.size || "", monthlyCost: monthlyOf(d.cost), keptUntil: d.keptUntil || "",
+      notes: notesPreview(d.notes), size: d.size || "", monthlyCost: monthlyOf(d.cost),
     };
   }
   function category(d) {
@@ -385,7 +385,6 @@
         name: row.name, client: row.client || "", status: row.status, owner: row.owner || "", url: row.url || "", expiresAt: row.expiresAt || "",
         notes: typeof row.notes === "string" ? row.notes : "",
         size: row.size || "", monthlyCost: typeof row.monthlyCost === "number" ? row.monthlyCost : null,
-        keptUntil: typeof row.keptUntil === "string" ? row.keptUntil : "",
         permanent: !!row.permanent, settled: keep ? prev.settled : undefined, stage: keep ? prev.stage : "", full: keep ? prev.full : null,
       });
     }
@@ -996,7 +995,7 @@
   function stageText(d) {
     if (d.status === "FAILED") return buildFailed(d) ? "The build failed. Open it to see the build log." : "Something went wrong. Open it to see the logs.";
     if (d.status === "CONFIGURED") return "Settings saved. Deploy when you're ready.";
-    if (d.status === "UNDEPLOYED") return "Offline. Settings kept" + (d.keptUntil ? " until " + fmtDate(d.keptUntil) : "") + ".";
+    if (d.status === "UNDEPLOYED") return "Offline. The project is kept until you destroy it.";
     if (category(d) !== "busy") return "";
     const s = d.stage || STAGE_DEFAULT[d.status] || "";
     return s ? s.charAt(0).toUpperCase() + s.slice(1) + "…" : "";
@@ -1361,8 +1360,7 @@
     } else if (d.status === "UNDEPLOYED") {
       body.append(h("div", { class: "alert alert-info" }, icon("i-info"), h("div", { class: "alert-body" },
         h("strong", { text: "Undeployed: offline, project kept" }),
-        "The demo's service and images are gone; its settings, GitHub access, address and history stay"
-          + (d.keptUntil ? " until " + fmtDate(d.keptUntil) + " if nobody uses it" : "") + ". Press Deploy again to build the latest commit and start a new 30-day lifetime.")));
+        "The demo's service and images are gone; its settings, GitHub access, address and history stay until you destroy the project. Press Deploy again to build the latest commit and start a new 30-day lifetime.")));
     } else if (d.status === "CONFIGURED") {
       const verdict = typeof d.lastMessage === "string" && /^Setup saved for /.test(d.lastMessage) ? cleanVerdict(d.lastMessage) : "";
       body.append(h("div", { class: "alert alert-info" }, icon("i-info"), h("div", { class: "alert-body" },
@@ -1483,7 +1481,7 @@
     "live": "Went live", "deploy-failed": "Deploy failed", "redeploy-started": "Redeploy started", "redeployed": "Redeployed",
     "redeploy-failed": "Redeploy failed", "extended": "Extended", "pinned": "Made permanent", "unpinned": "Unpinned",
     "expiry-warned": "Expiry reminder sent", "undeploy-started": "Undeploy started", "undeployed": "Undeployed",
-    "expired": "Expired and undeployed", "destroy-started": "Destroy started", "destroyed": "Destroyed", "released": "Released",
+    "expired": "Expired and undeployed", "destroy-started": "Destroy started", "destroyed": "Destroyed",
   };
   const EVENT_CAT = {
     "live": "live", "redeployed": "live", "build-failed": "fail", "deploy-failed": "fail", "redeploy-failed": "fail",
@@ -2310,7 +2308,7 @@
     ["Why isn't my demo on the dashboard?", "The dashboard lists your demos that aren't destroyed (admins see everyone's). If one is missing, refresh, or open it by name at the bottom of the Demos page."],
     ["The build failed. What now?", "Open the demo and check the Build log tab: it shows the clone and docker build output. If the build passed but the app never got healthy, check App logs and the status report. The usual suspects: no Dockerfile at the root, the wrong port, or a health path that needs a login. Logs are kept 7 days."],
     ["How long does a demo live?", "30 days. You get a warning email on day 27. Extend moves the expiry to 30 days from now, up to 90 days per deployment. When it expires the demo is undeployed: it goes offline, and the project stays with its settings, address and history."],
-    ["My demo expired. Is it gone?", "No. It shows as Undeployed. Press Deploy again (or run lilypad create <name>): Lilypad builds the latest commit and starts a new 30 days at the same address, with no setup needed. If the build fails on the clone, the stored GitHub access has expired: Edit settings, add a new one, then deploy. An undeployed project is kept 90 days after its last use, then released."],
+    ["My demo expired. Is it gone?", "No. It shows as Undeployed. Press Deploy again (or run lilypad create <name>): Lilypad builds the latest commit and starts a new 30 days at the same address, with no setup needed. If the build fails on the clone, the stored GitHub access has expired: Edit settings, add a new one, then deploy. An undeployed project is kept until you destroy it; nothing is deleted automatically."],
     ["What is the difference between Undeploy and Destroy?", "Undeploy takes the demo offline and keeps the project: settings, GitHub access, address, notes and history. It stops costing anything, does not count toward your limit, and Deploy again brings it back. Destroy deletes everything for good and frees the name for anyone."],
     ["What happened to my demo?", "Open the demo's History tab (lilypad history <name> in the CLI): setup, deploys, failed builds, redeploys, extensions, the expiry reminder, expiry and undeploys, with the time and who did it."],
     ["Can I change settings after deploying?", "Yes: Edit settings, save, then Redeploy. The client part of the address is fixed after the first deploy; destroy and set up again to change it."],
