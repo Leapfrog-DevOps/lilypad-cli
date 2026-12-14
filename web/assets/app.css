@@ -342,7 +342,12 @@ kbd { font-size: 12px; background: var(--surface); border: 1px solid var(--line-
 .row-actions .demo-kebab { margin-left: 0; }
 
 /* table view: columns drop out as the screen narrows (see responsive), so no sideways scroll and menus never clip */
-.table-wrap { padding: 0; }
+/* The page is 1240px wide, which cannot hold all ten columns, so the table view gets a wider page. */
+.page:has(.dtable) { max-width: 1480px; }
+/* keep the top bar's edges in line with the wider page */
+body:has(.dtable) .topbar-in, body:has(.dtable) .global-alert { max-width: 1480px; }
+/* min-content: if a row is ever wider than the page, the card grows with it and rows never outrun its edge. */
+.table-wrap { padding: 0; min-width: min-content; }
 .dtable { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
 .dtable th, .dtable td { padding: 12px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
 .dtable thead th { padding-top: 10px; padding-bottom: 10px; background: var(--surface-2); font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; }
@@ -364,8 +369,14 @@ kbd { font-size: 12px; background: var(--surface); border: 1px solid var(--line-
 .dtable .none { color: var(--ink-4); }
 .tclient { font-family: var(--mono); font-size: 12.5px; height: 24px; }
 .tname { min-width: 130px; font-size: 15px; font-weight: 750; letter-spacing: -.02em; overflow-wrap: anywhere; }
-.trow .stage-line { margin-top: 4px; min-width: 150px; align-items: flex-start; }
-.trow .stage-line .icon { margin-top: 2px; flex: none; }
+.tname-row { display: flex; align-items: center; gap: 6px; min-width: 130px; }
+.tname-row .tname { min-width: 0; }
+/* a note behind an icon: shown on hover and on keyboard focus */
+.tip { position: relative; flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--info); cursor: help; }
+.tip.fail { color: var(--danger); }
+.tip:focus-visible { outline: none; box-shadow: var(--focus); }
+.tip::after { content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); z-index: 20; width: max-content; max-width: 260px; padding: 8px 10px; border-radius: 8px; background: var(--ink); color: var(--surface); font-size: 12.5px; font-weight: 500; line-height: 1.4; letter-spacing: 0; text-align: left; white-space: normal; box-shadow: var(--shadow-2); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .12s; }
+.tip:hover::after, .tip:focus-visible::after { opacity: 1; visibility: visible; }
 .c-notes { min-width: 140px; max-width: 220px; }
 .tnotes { color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .taccess { display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -702,7 +713,7 @@ div.notes-full { margin: 0; padding: 12px 14px; background: var(--surface-2); bo
 @media (max-width: 1500px) {
   .dtable .c-expires { display: none; }
 }
-@media (max-width: 1200px) {
+@media (max-width: 1280px) {
   .dtable .c-notes { display: none; }
 }
 @media (max-width: 1080px) {
@@ -713,8 +724,10 @@ div.notes-full { margin: 0; padding: 12px 14px; background: var(--surface-2); bo
   .help-grid { grid-template-columns: 1fr 1fr; }
   .choice-grid { grid-template-columns: repeat(2, 1fr); }
 }
-@media (max-width: 900px) {
+@media (max-width: 1010px) {
   .dtable .c-client, .dtable .c-owner { display: none; }
+}
+@media (max-width: 900px) {
   .onb { grid-template-columns: 1fr; }
   .onb-hero { padding: 24px; }
   .onb-copy { padding: 28px 0 6px; }
@@ -744,7 +757,7 @@ div.notes-full { margin: 0; padding: 12px 14px; background: var(--surface-2); bo
   .demo-row > .pill { justify-self: end; }
   .demo-row .row-left, .demo-row .demo-cost { display: none; }
   .dtable .c-access, .dtable .c-days { display: none; }
-  .dtable .tname, .trow .stage-line { min-width: 0; }
+  .dtable .tname, .dtable .tname-row { min-width: 0; }
   .dtable th, .dtable td { padding-left: 8px; padding-right: 8px; }
   .c-actions .btn > span { display: none; }
   .c-actions .tonly { display: inline-block; }

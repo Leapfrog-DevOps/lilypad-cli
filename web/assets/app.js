@@ -50,7 +50,8 @@
   };
   // States a deploy can start from, and what its button says.
   const canStart = (s) => s === "CONFIGURED" || s === "FAILED" || s === "UNDEPLOYED";
-  const deployLabel = (s, short) => (s === "FAILED" ? (short ? "Retry" : "Retry deploy") : s === "UNDEPLOYED" ? "Deploy again" : "Deploy");
+  // `short` is for the table's narrow actions column; the full label stays as the button's title and aria-label.
+  const deployLabel = (s, short) => (s === "FAILED" ? (short ? "Retry" : "Retry deploy") : s === "UNDEPLOYED" && !short ? "Deploy again" : "Deploy");
   const STAGE_DEFAULT = {
     BUILDING: "Building the image", DEPLOYING: "Creating the service", REDEPLOYING: "Building the new version",
     DESTROYING: "Tearing everything down", UNDEPLOYING: "Taking it offline; the project stays", RUNNING: "Starting containers and passing health checks",
@@ -995,7 +996,7 @@
   function stageText(d) {
     if (d.status === "FAILED") return buildFailed(d) ? "The build failed. Open it to see the build log." : "Something went wrong. Open it to see the logs.";
     if (d.status === "CONFIGURED") return "Settings saved. Deploy when you're ready.";
-    if (d.status === "UNDEPLOYED") return "Offline. Settings kept" + (d.keptUntil ? " until " + fmtDate(d.keptUntil) : "") + ". Deploy again when you need it.";
+    if (d.status === "UNDEPLOYED") return "Offline. Settings kept" + (d.keptUntil ? " until " + fmtDate(d.keptUntil) : "") + ".";
     if (category(d) !== "busy") return "";
     const s = d.stage || STAGE_DEFAULT[d.status] || "";
     return s ? s.charAt(0).toUpperCase() + s.slice(1) + "…" : "";
@@ -1044,6 +1045,10 @@
         url ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: url.replace(/^https:\/\//, "") }) : h("span", { class: "none", text: "No address yet" }),
         url ? h("button", { class: "iconbtn", type: "button", "aria-label": "Copy link", title: "Copy link", onclick: (e) => { e.stopPropagation(); copy(url, "Link copied"); } }, icon("i-copy", "icon-s")) : null),
       stage: stage ? h("div", { class: "stage-line" }, cat === "busy" ? icon("i-refresh", "icon-s spin") : icon(cat === "fail" ? "i-alert" : "i-info", "icon-s"), h("span", { text: stage })) : null,
+      // The same note for the table, where a line under the name would make the row tall and the table too wide:
+      // an icon beside the name, with the text on hover or keyboard focus.
+      stageTip: stage ? h("span", { class: "tip " + cat, tabindex: "0", role: "note", "aria-label": stage, "data-tip": stage },
+        cat === "busy" ? icon("i-refresh", "icon-s spin") : icon(cat === "fail" ? "i-alert" : "i-info", "icon-s")) : null,
       cost: typeof d.monthlyCost === "number" ? h("span", { class: "demo-cost", title: "Estimated cost at list prices", text: "~" + money(d.monthlyCost) + "/mo" }) : null,
     };
   }
@@ -1155,7 +1160,7 @@
     const td = (k, ...kids) => h("td", { class: "c-" + k }, kids);
     const row = h("tr", { class: "trow", tabindex: "0", "aria-label": d.name + ", " + statusLabel(d) },
       td("client", d.client ? h("span", { class: "tag tclient", text: d.client }) : h("span", { class: "none", text: "—" })),
-      td("name", h("div", { class: "tname", title: d.name, text: d.name }), p.stage),
+      td("name", h("div", { class: "tname-row" }, h("div", { class: "tname", title: d.name, text: d.name }), p.stageTip)),
       td("notes", d.notes ? h("div", { class: "tnotes", title: d.notes, text: d.notes }) : h("span", { class: "none", text: "—" })),
       td("access", url
         ? h("div", { class: "taccess" }, h("a", { href: url, target: "_blank", rel: "noopener noreferrer", title: url, text: url.replace(/^https:\/\//, "").replace(/\/$/, "") }),

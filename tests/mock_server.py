@@ -68,7 +68,12 @@ class H(BaseHTTPRequestHandler):
                 "hasShared": name == "busydemo"}
             reply.update(data=[row("busydemo", "acme", "RUNNING", 20), row("shop", "globex", "RUNNING", 3),
                                row("alpha", "acme", "BUILDING", 25), row("faildemo", "", "FAILED", 10),
-                               row("zeta", "", "RUNNING", 28)])
+                               row("zeta", "", "RUNNING", 28),
+                               # Expired projects: offline, kept, with a Deploy again button.
+                               dict(row("early-projects-review", "altus", "UNDEPLOYED", 1), expiresAt="",
+                                    keptUntil="2027-03-14T00:00:00Z"),
+                               dict(row("oldshop", "", "UNDEPLOYED", 1), expiresAt="", keptUntil="2027-03-14T00:00:00Z"),
+                               dict(row("draft", "globex", "CONFIGURED", 1), expiresAt="")])
         elif code == 200 and req.get("name") == "faildemo" and req.get("action") == "redeploy":
             reply.update(message="Redeploy started for faildemo (from FAILED: builds and creates it again).")
         out = json.dumps(reply).encode()
